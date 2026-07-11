@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IoT Environmental Monitor - Live Dashboard</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mqtt/5.10.1/mqtt.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.4/chart.umd.min.js"></script>
+<style>
+  :root { --bg:#0f172a; --card:#1e293b; --text:#e2e8f0; --muted:#94a3b8;
+          --accent:#38bdf8; --ok:#4ade80; --bad:#f87171; }
+  * { box-sizing:border-box; margin:0; }
+  body { font-family:system-ui,-apple-system,"Segoe UI",sans-serif;
+         background:var(--bg); color:var(--text); padding:24px; }
+  h1 { font-size:1.4rem; margin-bottom:4px; }
+  .sub { color:var(--muted); font-size:.9rem; margin-bottom:20px; }
+  .row { display:flex; gap:16px; flex-wrap:wrap; margin-bottom:16px; }
+  .card { background:var(--card); border-radius:12px; padding:20px; flex:1;
+          min-width:200px; }
+  .card .label { color:var(--muted); font-size:.8rem; text-transform:uppercase;
+                 letter-spacing:.08em; }
+  .card .value { font-size:2.4rem; font-weight:700; margin-top:6px; }
+  .card .unit { font-size:1.1rem; color:var(--muted); font-weight:400; }
+  .charts { display:grid; grid-template-columns:1fr; gap:16px; }
+  @media (min-width:900px){ .charts { grid-template-columns:1fr 1fr; } }
+  .chart-card { background:var(--card); border-radius:12px; padding:16px;
+                height:300px; }
+  #status { display:inline-block; padding:3px 12px; border-radius:999px;
+            font-size:.8rem; background:#334155; }
+  #status.online  { background:rgba(74,222,128,.15); color:var(--ok); }
+  #status.offline { background:rgba(248,113,113,.15); color:var(--bad); }
+  .cfg { margin-top:20px; color:var(--muted); font-size:.85rem; }
+  input { background:#0b1220; color:var(--text); border:1px solid #334155;
+          border-radius:8px; padding:6px 10px; width:260px; }
+  button { background:var(--accent); border:0; border-radius:8px;
+           padding:7px 16px; font-weight:600; cursor:pointer; }
+</style>
+</head>
+<body>
+  <h1>IoT Environmental Monitor <span id="status">connecting…</span></h1>
+  <p class="sub">Live DHT22 telemetry from an ESP32 node via MQTT over WebSockets</p>
+
+  <div class="row">
+    <div class="card"><div class="label">Temperature</div>
+      <div class="value"><span id="temp">–</span><span class="unit"> °C</span></div></div>
+    <div class="card"><div class="label">Humidity</div>
+      <div class="value"><span id="hum">–</span><span class="unit"> %RH</span></div></div>
+    <div class="card"><div class="label">Wi-Fi RSSI</div>
+      <div class="value"><span id="rssi">–</span><span class="unit"> dBm</span></div></div>
+    <div class="card"><div class="label">Last update</div>
+      <div class="value" style="font-size:1.3rem" id="last">never</div></div>
+  </div>
+
+  <div class="charts">
+    <div class="chart-card"><canvas id="tempChart"></canvas></div>
+    <div class="chart-card"><canvas id="humChart"></canvas></div>
+  </div>
+
+  <div class="cfg">
+    Base topic: <input id="topic" value="iot-monitor/demo-01">
+    <button onclick="reconnect()">Apply</button>
+    &nbsp; Broker: wss://broker.hivemq.com:8884/mqtt (must match config.h)
+  </div>
+
+<script>
+"use strict";
+const MAX_POINTS = 120;
+let client = null;
+
+function makeChart(id, label, color) {
+  return new Chart(document.getElementById(id), {
+    type: "line",
+    data: { labels: [], datasets: [{ label, data: [], borderColor: color,
+            backgroundColor: color + "22", fill: true, tension: .3,
+            pointRadius: 0 }] },
+    options: { responsive: true, maintainAspectRatio: false,
+      animation: false,
+      scales: { x: { ticks: { color: "#94a3b8", maxTicksLimit: 8 },
+                     grid: { color: "#33415555" } },
+                y: { ticks: { color: "#94a3b8" },
+                     grid: { color: "#33415555" } } },
+      plugins: { legend: { labels: { color: "#e2e8f0" } } } }
+  });
+}
+const tempChart = makeChart("tempChart", "Temperature (°C)", "#38bdf8");
+const humChart  = makeChart("humChart",  "Humidity (%RH)",   "#4ade80");
+
+function push(chart, t, v) {
+  chart.data.labels.push(t);
+  chart.data.datasets[0].data.push(v);
+  if (chart.data.labels.length > MAX_POINTS) {
+    chart.data.labels.shift();
+    chart.data.datasets[0].data.shift();
+  }
+  chart.update();
+}
+
+function setStatus(cls, text) {
+  const el = document.getElementById("status");
+  el.className = cls; el.textContent = text;
+}
+
+function connect() {
+  const base = document.getElementById("topic").value.trim();
+  client = mqtt.connect("wss://broker.hivemq.com:8884/mqtt", {
+    clean: true, connectTimeout: 8000, reconnectPeriod: 3000
+  });
+
+  client.on("connect", () => {
+    setStatus("", "subscribed – waiting for data…");
+    client.subscribe(base + "/telemetry");
+    client.subscribe(base + "/status");
+  });
+  client.on("reconnect", () => setStatus("offline", "reconnecting…"));
+  client.on("error", err => console.error("MQTT error:", err));
+
+  client.on("message", (topic, payload) => {
+    const msg = payload.toString();
+    if (topic.endsWith("/status")) {
+      setStatus(msg === "online" ? "online" : "offline", "node " + msg);
+      return;
+    }
+    try {
+      const d = JSON.parse(msg);
+      const now = new Date().toLocaleTimeString();
+      document.getElementById("temp").textContent = Number(d.temperature).toFixed(1);
+      document.getElementById("hum").textContent  = Number(d.humidity).toFixed(1);
+      document.getElementById("rssi").textContent = d.rssi ?? "–";
+      document.getElementById("last").textContent = now;
+      setStatus("online", "node online");
+      push(tempChart, now, d.temperature);
+      push(humChart,  now, d.humidity);
+    } catch (e) { console.warn("Bad payload:", msg); }
+  });
+}
+
+function reconnect() {
+  if (client) client.end(true);
+  connect();
+}
+connect();
+</script>
+</body>
+</html>
