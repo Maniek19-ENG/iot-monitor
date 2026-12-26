@@ -24,8 +24,10 @@ dashboard without serial access.
 
 ## Power budget
 
+All figures here are estimates from datasheets, not measurements.
+
 Deep-sleep current on a bare ESP32 module is ~10 µA; on a dev board the
-USB-UART bridge and LDO dominate (~1–10 mA) — for real battery life use a
+USB-UART bridge and LDO dominate (~1–10 mA). For real battery life use a
 bare module or cut the diode/LED paths. The 2 s DHT22 warm-up delay is the
 main contributor to awake time; a sensor with an I2C interface (BME280)
 would cut the cycle roughly in half.
@@ -35,4 +37,4 @@ would cut the cycle roughly in half.
 - Credentials live in `include/config.h`, which is git-ignored.
 - The public demo broker is unauthenticated and unencrypted by design;
   for production swap in TLS (`WiFiClientSecure`, port 8883) and per-device
-  credentials — the code paths are isolated in `connectMqtt()`.
+  credentials. The code paths are isolated in `connectMqtt()`.

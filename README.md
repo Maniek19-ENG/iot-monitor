@@ -1,27 +1,28 @@
-# IoT Environmental Monitor — ESP32 + MQTT + Cloud Dashboard
+# IoT environmental monitor: ESP32, MQTT and a web dashboard
 
-Battery-friendly environmental sensor node built on the **ESP32**. It reads
-temperature and humidity from a **DHT22**, publishes the data as JSON over
-**MQTT**, and streams it live to a self-contained **web dashboard**. Between
-measurements the ESP32 enters **deep sleep**, drawing only microamps.
+A sensor node built on the ESP32. It reads temperature and humidity from a
+DHT22, publishes the data as JSON over MQTT and shows it live on a web
+dashboard. Between measurements the ESP32 goes into deep sleep.
 
+Status, December 2026: the current figures below come from datasheets. I have
+not measured this version on a board yet.
 
 ```
  DHT22 ──▶ ESP32 ──Wi-Fi──▶ MQTT broker ──WebSocket──▶ Web dashboard
               │
-              └── deep sleep between measurements (~10 µA)
+              └── deep sleep between measurements
 ```
 
 ## Features
 
-- **Robust connectivity** — retry logic with exponential back-off for the
+- Robust connectivity: retry logic with exponential back-off for the
   sensor, Wi-Fi and the MQTT broker. A failed cycle never hangs the node;
   it logs the failure and goes back to sleep.
-- **Low power** — timer-based deep sleep between measurements. Diagnostic
+- Low power: timer-based deep sleep between measurements. Diagnostic
   counters (boot count, failed reads/uploads) survive sleep in RTC memory.
-- **Observable** — retained `status` topic plus an MQTT *Last Will*, so the
+- Observable: retained `status` topic plus an MQTT *Last Will*, so the
   dashboard always knows whether the node is alive.
-- **Live dashboard** — single HTML file, no build step. Connects to the
+- Live dashboard: single HTML file, no build step. Connects to the
   broker over WebSockets and plots rolling charts with Chart.js.
 
 ## Hardware
@@ -52,8 +53,8 @@ between DATA and 3V3).
 4. Open `dashboard/index.html` in a browser, enter the same base topic,
    and watch live data arrive.
 
-> The default broker (`broker.hivemq.com`) is a free public test broker —
-> great for demos, not for production. Any Mosquitto/EMQX/cloud broker
+> The default broker (`broker.hivemq.com`) is a free public test broker:
+> fine for demos, not for production. Any Mosquitto/EMQX/cloud broker
 > works; just change `MQTT_HOST` in `config.h`.
 
 ## MQTT interface
@@ -65,14 +66,25 @@ between DATA and 3V3).
 
 ## Power consumption
 
-| State              | Typical current    |
-|--------------------|--------------------|
-| Deep sleep         | ~10 µA             |
-| Measurement + Tx   | 80–160 mA for ~5 s |
+These are estimates from datasheet values, for a bare ESP32 module:
 
-At a 60 s interval this averages out to a few mA — months on a single
-18650 cell. Set `ENABLE_DEEP_SLEEP false` in `config.h` for a debug
-session with continuous logging.
+| State                  | Current   | Time per cycle |
+|------------------------|-----------|----------------|
+| Deep sleep             | ~10 µA    | 60 s           |
+| Measuring and sending  | 80–160 mA | ~5 s           |
+
+| Sleep time | Average current | 2600 mAh cell, no losses counted |
+|------------|-----------------|----------------------------------|
+| 60 s       | 6–12 mA         | about 9 to 17 days               |
+| 15 min     | 0.5–0.9 mA      | about 4 to 8 months              |
+
+The five seconds awake decide almost everything, so the interval
+(`SLEEP_SECONDS` in `config.h`) matters far more than the sleep current. On a
+dev board the USB chip and the regulator add roughly 1 to 10 mA all the time,
+which rules out the long figures. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+Set `ENABLE_DEEP_SLEEP false` in `config.h` for a debug session with
+continuous logging.
 
 ## Project layout
 
@@ -86,4 +98,4 @@ session with continuous logging.
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT, see [LICENSE](LICENSE).
